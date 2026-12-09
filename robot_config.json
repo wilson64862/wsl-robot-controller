@@ -1,0 +1,101 @@
+{
+  "kinematics": {
+    "step_distance_m": 0.5,
+    "turn_angle_deg": 90.0
+  },
+  "initial_pose": {
+    "x": 0.0,
+    "y": 6.0,
+    "theta": 0.0
+  },
+  "landmarks": {
+    "充電站": {"x": 0.0, "y": 6.0, "type": "dock"},
+    "玄關": {"x": 0.0, "y": -8.0, "type": "entry"},
+    "客廳": {"x": 5.0, "y": 3.0, "type": "living_room"},
+    "餐廳": {"x": 0.0, "y": 3.0, "type": "dining_room"},
+    "廚房": {"x": -7.0, "y": 5.0, "type": "kitchen"},
+    "食品儲藏室": {"x": -10.0, "y": 3.0, "type": "pantry"},
+    "書房": {"x": -7.0, "y": -1.0, "type": "study"},
+    "客房": {"x": -9.0, "y": -5.0, "type": "guest_bedroom"},
+    "兒童房": {"x": -5.0, "y": -7.0, "type": "bedroom"},
+    "主臥室": {"x": 7.0, "y": -5.0, "type": "master_bedroom"},
+    "主浴室": {"x": 10.0, "y": -2.0, "type": "bathroom"},
+    "客用浴室": {"x": 2.0, "y": 2.0, "type": "bathroom"},
+    "洗衣間": {"x": 8.0, "y": 5.0, "type": "laundry"},
+    "陽台": {"x": 11.0, "y": 7.0, "type": "balcony"},
+    "車庫": {"x": -10.0, "y": -8.0, "type": "garage"},
+    "庭院": {"x": 11.0, "y": -7.0, "type": "yard"}
+  },
+  "forbidden_zones": [
+    {
+      "name": "客廳沙發",
+      "min_x": 3.0,
+      "max_x": 5.0,
+      "min_y": 1.0,
+      "max_y": 2.0
+    },
+    {
+      "name": "客廳茶几",
+      "min_x": 5.5,
+      "max_x": 6.5,
+      "min_y": 2.0,
+      "max_y": 3.0
+    },
+    {
+      "name": "餐桌",
+      "min_x": -1.5,
+      "max_x": 1.5,
+      "min_y": 4.0,
+      "max_y": 5.0
+    },
+    {
+      "name": "廚房中島",
+      "min_x": -7.5,
+      "max_x": -5.5,
+      "min_y": 3.5,
+      "max_y": 4.5
+    },
+    {
+      "name": "書房書桌",
+      "min_x": -8.5,
+      "max_x": -6.5,
+      "min_y": 0.0,
+      "max_y": 1.0
+    },
+    {
+      "name": "客房床",
+      "min_x": -10.0,
+      "max_x": -8.0,
+      "min_y": -6.0,
+      "max_y": -5.0
+    },
+    {
+      "name": "兒童房床",
+      "min_x": -6.0,
+      "max_x": -4.0,
+      "min_y": -8.0,
+      "max_y": -7.0
+    },
+    {
+      "name": "主臥室床",
+      "min_x": 6.0,
+      "max_x": 8.0,
+      "min_y": -6.0,
+      "max_y": -5.0
+    },
+    {
+      "name": "洗衣設備",
+      "min_x": 8.5,
+      "max_x": 10.0,
+      "min_y": 4.0,
+      "max_y": 5.0
+    },
+    {
+      "name": "車庫停車區",
+      "min_x": -11.5,
+      "max_x": -8.5,
+      "min_y": -9.0,
+      "max_y": -7.5
+    }
+  ]
+}

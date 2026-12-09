@@ -1,0 +1,4 @@
+numpy
+scipy
+sounddevice
+vosk==0.3.45

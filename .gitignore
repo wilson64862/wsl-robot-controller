@@ -1,0 +1,13 @@
+/build/
+/.venv/
+/models/
+/.robot_mic.lock
+/robot.env
+/robot_memory.json
+/test.wav
+/processing.wav
+/speech.txt
+/speech.wav
+/voai_payload.json
+/voai_output.wav
+__pycache__/
