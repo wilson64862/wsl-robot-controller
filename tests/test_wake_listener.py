@@ -22,12 +22,13 @@ class WakeListenerTests(unittest.TestCase):
 
         model = object()
         recognizer = wake_listener.create_wake_recognizer(FakeVosk(), model)
-        self.assertEqual(recognizer, (model, 16000, ["嘿 机器人"]))
+        self.assertEqual(recognizer, (model, 16000, ["嘿 名字"]))
 
-    def test_wake_phrase_accepts_traditional_and_simplified_transcripts(self):
-        self.assertTrue(wake_listener.contains_wake_phrase("嘿，機器人！"))
-        self.assertTrue(wake_listener.contains_wake_phrase("嘿 机器人"))
-        self.assertFalse(wake_listener.contains_wake_phrase("機器人你好"))
+    def test_wake_phrase_matches_configured_name(self):
+        self.assertTrue(wake_listener.contains_wake_phrase("嘿，名字！"))
+        self.assertTrue(wake_listener.contains_wake_phrase("嘿 名字"))
+        self.assertFalse(wake_listener.contains_wake_phrase("嘿，機器人"))
+        self.assertFalse(wake_listener.contains_wake_phrase("名字你好"))
 
     def test_capture_wait_timeout_does_not_create_audio(self):
         capture = wake_listener.CommandCapture(started_at=0, start_timeout=2)
@@ -40,14 +41,33 @@ class WakeListenerTests(unittest.TestCase):
         capture = wake_listener.CommandCapture(
             started_at=0,
             threshold=100,
-            silence_duration=1,
             max_duration=5,
         )
         self.assertFalse(capture.feed(frame(500), 0.1))
         self.assertFalse(capture.feed(frame(0), 0.5))
-        self.assertTrue(capture.feed(frame(0), 1.2))
-        self.assertEqual(len(capture.frames), 3)
+        self.assertFalse(capture.feed(frame(0), 0.7))
+        self.assertTrue(capture.feed(frame(0), 0.8))
+        self.assertEqual(len(capture.frames), 4)
         self.assertFalse(capture.timed_out)
+
+    def test_capture_command_uses_configured_voice_threshold(self):
+        class FakeAudioInput:
+            def read_mono(self):
+                return frame(600), False
+
+        class FakeResampler:
+            def convert(self, audio):
+                return audio
+
+        times = iter((0, 0.1, 8))
+        capture = wake_listener.capture_command(
+            FakeAudioInput(),
+            FakeResampler(),
+            clock=lambda: next(times),
+            threshold=700,
+        )
+        self.assertTrue(capture.timed_out)
+        self.assertEqual(capture.frames, [])
 
     def test_write_wav_outputs_mono_16khz_pcm(self):
         with tempfile.TemporaryDirectory() as directory:

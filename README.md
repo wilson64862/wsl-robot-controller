@@ -71,7 +71,7 @@ rm vosk-model-small-cn-0.22.zip
 cd ..
 ```
 
-模型目錄應為 `models/vosk-model-small-cn-0.22/`。官方 [Vosk Models](https://alphacephei.com/vosk/models) 頁面列出此模型為 42 MB、Apache 2.0 授權；下載時仍請保留並遵守模型隨附的授權檔案與條款。Vosk 中文 small 是通用離線 ASR 模型，不是專用 wake-word 模型；監聽時會以「嘿 机器人」限制解碼範圍，降低持續辨識任意中文的負擔，但樹莓派上的喚醒準確率與環境噪音表現仍需實際測試。
+模型目錄應為 `models/vosk-model-small-cn-0.22/`。官方 [Vosk Models](https://alphacephei.com/vosk/models) 頁面列出此模型為 42 MB、Apache 2.0 授權；下載時仍請保留並遵守模型隨附的授權檔案與條款。Vosk 中文 small 是通用離線 ASR 模型，不是專用 wake-word 模型；監聽時會以「嘿 名字」限制解碼範圍，降低持續辨識任意中文的負擔，但樹莓派上的喚醒準確率與環境噪音表現仍需實際測試。
 
 ## 啟動
 
@@ -95,7 +95,7 @@ cd ..
 ./run.sh wake
 ```
 
-說「嘿，機器人」後，在 8 秒內說出指令；系統會在靜音約 1 秒後結束錄音，並呼叫既有 C++ → Whisper → Groq LLM → espeak-ng 流程。沒有收到指令時會繼續監聽。需要 Ctrl+C 停止。`wake_listener.py` 不會將持續監聽音訊送上網路；只有喚醒後錄下的指令 WAV 會交給 Groq Whisper。處理回覆與 TTS 期間會關閉/釋放麥克風串流，避免喇叭回音再次觸發喚醒。
+說「嘿，名字」後，在 8 秒內說出指令；系統會在靜音約 0.7 秒後結束錄音，並呼叫既有 C++ → Whisper → Groq LLM → espeak-ng 流程。沒有收到指令時會繼續監聽。需要 Ctrl+C 停止。`wake_listener.py` 不會將持續監聽音訊送上網路；只有喚醒後錄下的指令 WAV 會交給 Groq Whisper。處理回覆與 TTS 期間會關閉/釋放麥克風串流，避免喇叭回音再次觸發喚醒。
 
 可直接使用 `./run_robot.sh [text|voice|wake]`，不帶模式時預設為 `voice`。
 
@@ -106,15 +106,23 @@ cd ..
 ```bash
 NAV_HOST="192.168.50.2"
 NAV_PORT="8080"
+ROBOT_TOKEN="填入導航端核發的 API Token"
 ```
 
-導航端必須提供 `GET /destinations`（回傳目的地 ID、名稱和別名）及 `POST /tasks`（接受版本 1 的導航任務），並監聽可從網路連入的介面。啟動前可在 Pi 測試：
+`ROBOT_TOKEN` 僅用於 `POST /tasks`，以 `Authorization: Bearer` 標頭傳送；`GET /destinations` 不帶 Token。請只在本機 `robot.env` 設定 Token，確認該檔案權限為 `600`，不要貼到聊天、命令列或提交版本控制。若 Token 曾公開，先撤銷並重新產生。
+
+`NAV_HOST` 和 `NAV_PORT` 會修剪首尾空白，因此 `robot.env` 使用 LF 或 CRLF 行尾都可正常解析。
+
+導航端必須提供 `GET /destinations`（回傳 `success`、`map` 及目的地 ID 字串陣列）及 `POST /tasks`（接受單筆 `goto` 或 `stop` JSON 命令），並監聽可從網路連入的介面。例如：
 
 ```bash
 curl http://192.168.50.2:8080/destinations
+curl http://192.168.50.2:8080/status
 ```
 
-設定完成後，在 Pi 執行 `./run.sh wake`。流程是本機 Vosk 偵測「嘿，機器人」→錄下指令→Groq Whisper/LLM 判斷目的地→將有效的目的地 ID 傳給導航端。遠端模式只允許前往導航端清單中的地點或送出停止導航指令；未列出的地點、座標和其他動作不會轉成移動任務。若 `NAV_HOST` 留空，程式維持原本的本機模擬導航模式。
+`POST /tasks` 的目的地命令格式為 `{"command":"goto","target":"door"}`，停止格式為 `{"command":"stop"}`。設定完成後，在 Pi 執行 `./run.sh wake`。流程是本機 Vosk 偵測「嘿，名字」→錄下指令→Groq Whisper/LLM 判斷目的地→將有效的目的地 ID 傳給導航端。目的地只能是 `/destinations` 清單中的 ID；多個目的地會依序提交為多筆 `/tasks` 請求。遠端模式也支援停止導航，不會傳送相對移動、座標、查詢位置或狀態等指令。未列出的地點和其他動作不會轉成導航任務。若 `NAV_HOST` 留空，程式維持原本的本機模擬導航模式。
+
+若回覆狀態為 `test_only` 且 `executed=false`，代表服務只測試接收命令，沒有執行導航；程式會明確播報此狀態。一般的 `success=true` 或任務已提交也不代表機器人已抵達。`GET /status` 可手動檢查服務狀態，但語音程式不會呼叫該端點。
 
 喚醒詞辨識在本機執行；喚醒後的指令錄音會上傳至 Groq。API 測試服務只會回覆接受，不會讓實體機器人移動。實際導航需要另一台設備上有真正連接地圖/導航堆疊的 API 服務；不要把未驗證的 mock 服務或無驗證的導航 API 暴露到公用網路。
 
@@ -135,7 +143,7 @@ speaker-test -t wav -c 2
 .venv/bin/python -c 'import sounddevice as sd; print("default:", sd.default.device); [print(i, d["name"], "max_input_channels=", d["max_input_channels"]) for i, d in enumerate(sd.query_devices())]'
 ```
 
-目前偵測到的 USB PnP Sound Device 列為 ALSA card 3/device 0、PortAudio index 1，支援 48 kHz；這些索引可能變動，應以查詢結果及 `ROBOT_INPUT_DEVICE` 的穩定名稱片段為準。喚醒和舊 voice 模式共用 `audio_input.py`：以裝置原生取樣率錄音，再用有狀態的 polyphase FIR 重取樣至 16 kHz mono；雙聲道回退會先下混，不會只改 WAV 標頭或丟棄樣本。`record.py` 每 5 秒印出目前 RMS、近 5 秒 peak 及觸發門檻；若 peak 長期低於門檻，先確認選對裝置、麥克風音量及實際輸入，再依需要調低 `ROBOT_VOICE_THRESHOLD`（預設 500）。這些數值可區分低輸入/錯誤裝置與門檻過高。
+目前偵測到的 USB PnP Sound Device 列為 ALSA card 3/device 0、PortAudio index 1，支援 48 kHz；這些索引可能變動，應以查詢結果及 `ROBOT_INPUT_DEVICE` 的穩定名稱片段為準。喚醒和舊 voice 模式共用 `audio_input.py`：以裝置原生取樣率錄音，再用有狀態的 polyphase FIR 重取樣至 16 kHz mono；雙聲道回退會先下混，不會只改 WAV 標頭或丟棄樣本。`ROBOT_VOICE_THRESHOLD`（預設 500）同時用於 wake/voice 錄音的語音活動判斷；wake 啟動時會印出實際門檻。若背景聲讓錄音延遲停止，可逐步調高門檻；過高則可能漏掉小聲指令，甚至等滿 8 秒仍未偵測到指令。`record.py` 每 5 秒印出目前 RMS、近 5 秒 peak 及觸發門檻，可用來協助微調。
 
 ### 麥克風佔用、裝置中斷與沒有音量
 
@@ -164,7 +172,7 @@ speaker-test -t wav -c 2
 
 - `./run.sh text` 執行文字模式，不會載入錄音/喚醒 Python 套件。
 - `./run.sh voice` 使用專案 `.venv` 執行 `record.py`，沿用音量觸發與 `test.wav` 行為。
-- `./run.sh wake` 使用專案 `.venv` 與 Vosk 本機偵測「嘿，機器人」；若模型不存在，會明確提示下載方式。
+- `./run.sh wake` 使用專案 `.venv` 與 Vosk 本機偵測「嘿，名字」；若模型不存在，會明確提示下載方式。
 - 喚醒詞判斷完全本機；喚醒後的指令錄音才傳至 Groq Whisper，辨識文字再交由 Groq LLM。
 - Linux TTS 使用 `espeak-ng` 的 `cmn` 語音，產生 WAV 後透過 ALSA `aplay` 播放，失敗時嘗試 `ffplay`。
 - 對話歷史與地圖設定保存在 `robot_memory.json` 和 `robot_config.json`。
@@ -174,6 +182,8 @@ speaker-test -t wav -c 2
 
 ### Groq 標頭與 TTS 播放問題
 
+- 若喚醒後停在「指令錄音完成，交由既有語音流程處理」，喚醒程式正在等待 C++ 單次流程。終端接著應出現 Whisper 階段訊息；若請求失敗，會顯示連線錯誤或 HTTP 狀態。Groq 回應讀取逾時為 60 秒、上傳寫入逾時為 30 秒；請確認 Pi 可連到 `api.groq.com`，並檢查 `robot.env` 的金鑰是否有效。錯誤訊息不會輸出金鑰。
+- 若 `./run.sh text` 只顯示 shell 的「文字測試模式」提示，沒有 C++ 的 `[SYSTEM]` 與 `你>`，請看最後一行 `[STARTUP]` 或 `[NAV]` 進度。停在讀取目的地清單時，確認輸出的 host:port 與 `robot.env` 相同，並從同一台 Pi 測試 `GET /destinations`；停在「開始載入對話歷史」時，代表程式尚未進入輸入迴圈。
 - 若看到 `聊天請求連線失敗: Invalid headers`，檢查 `robot.env` 的 `GROQ_API_KEY` 是否為一行、沒有內嵌空白/換行，並確認只貼入金鑰本身；範例中的雙引號是 shell 設定語法，不是金鑰內容。程式會移除金鑰前後空白，並在含有內嵌空白或控制字元時明確停止，不會列印金鑰。不要把 key 貼到終端輸出或聊天訊息。
 - 若 `aplay` 回報 `audio open error`（例如 `Unknown error 524`），這是 ALSA 輸出裝置開啟失敗，與 Groq 標頭錯誤分開處理。先用 `aplay -l` 和 `aplay -L` 列出可用輸出，再單獨合成/播放測試音：
 

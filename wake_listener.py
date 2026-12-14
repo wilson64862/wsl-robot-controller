@@ -16,6 +16,7 @@ from audio_input import (
     OUTPUT_SAMPLE_RATE,
     PortAudioBusyError,
     StreamingResampler,
+    get_voice_threshold,
     microphone_process_lock,
     open_audio_input,
 )
@@ -23,11 +24,11 @@ from audio_input import (
 SAMPLE_RATE = OUTPUT_SAMPLE_RATE
 BLOCK_SIZE = 1600
 BLOCK_SECONDS = BLOCK_SIZE / SAMPLE_RATE
-WAKE_PHRASES = ("嘿機器人", "嘿机器人")
-WAKE_GRAMMAR = ("嘿 机器人",)
+WAKE_PHRASES = ("嘿名字",)
+WAKE_GRAMMAR = ("嘿 名字",)
 DEFAULT_MODEL = Path(__file__).resolve().parent / "models" / "vosk-model-small-cn-0.22"
 START_TIMEOUT_SECONDS = 8.0
-SILENCE_SECONDS = 1.0
+SILENCE_SECONDS = 0.7
 MAX_COMMAND_SECONDS = 15.0
 DEVICE_RETRY_SECONDS = 5
 VOICE_THRESHOLD = 500
@@ -136,8 +137,10 @@ def read_audio_frame(audio_input, resampler):
     return resampler.convert(mono_data)
 
 
-def capture_command(audio_input, resampler, clock=time.monotonic):
-    capture = CommandCapture(started_at=clock())
+def capture_command(
+    audio_input, resampler, clock=time.monotonic, threshold=VOICE_THRESHOLD
+):
+    capture = CommandCapture(started_at=clock(), threshold=threshold)
     while not capture.finished:
         capture.feed(read_audio_frame(audio_input, resampler), clock())
     return capture
@@ -160,7 +163,8 @@ def run(model_dir):
 
     print(f"正在載入本機喚醒詞模型：{model_dir}", flush=True)
     model = vosk.Model(str(model_dir))
-    print("喚醒詞監聽已啟動；請說「嘿，機器人」。按 Ctrl+C 結束。", flush=True)
+    print("喚醒詞監聽已啟動；請說「嘿，名字」。按 Ctrl+C 結束。", flush=True)
+    voice_threshold = get_voice_threshold()
 
     retry_delay = DEVICE_RETRY_SECONDS
     with microphone_process_lock():
@@ -172,7 +176,8 @@ def run(model_dir):
                     print(
                         f"麥克風：{audio_input.device_name}（PortAudio "
                         f"{audio_input.device_index}），{audio_input.sample_rate} Hz/"
-                        f"{audio_input.channels} ch；轉換至 16 kHz mono。",
+                        f"{audio_input.channels} ch；轉換至 16 kHz mono；"
+                        f"語音門檻 RMS={voice_threshold:g}。",
                         flush=True,
                     )
                     retry_delay = DEVICE_RETRY_SECONDS
@@ -182,7 +187,9 @@ def run(model_dir):
                         final_result = recognizer.AcceptWaveform(frame)
                         if contains_wake_phrase(recognition_text(recognizer, final_result)):
                             print("已偵測喚醒詞。請在 8 秒內說出指令。", flush=True)
-                            command = capture_command(audio_input, resampler)
+                            command = capture_command(
+                                audio_input, resampler, threshold=voice_threshold
+                            )
                             break
             except (ValueError, MicrophoneBusyError):
                 raise

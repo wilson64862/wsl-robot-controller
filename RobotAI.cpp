@@ -83,7 +83,10 @@ void save_conversation_history(const std::string& filename, const json& history)
 
 std::string groq_stt_whisper(httplib::SSLClient& cli, const std::string& api_key, const std::string& wav_path) {
     std::string audio_data = read_binary_file(wav_path);
-    if (audio_data.empty()) return "";
+    if (audio_data.empty()) {
+        log_error("GROQ", "Whisper 請求音檔不存在或為空。");
+        return "";
+    }
 
     httplib::Headers headers = {{"Authorization", "Bearer " + api_key}};
     httplib::UploadFormDataItems items = {
@@ -94,11 +97,27 @@ std::string groq_stt_whisper(httplib::SSLClient& cli, const std::string& api_key
     };
 
     auto res = cli.Post("/openai/v1/audio/transcriptions", headers, items);
-    if (res && res->status == 200) {
-        auto res_json = json::parse(res->body);
-        return res_json.value("text", "");
+    if (!res) {
+        log_error("GROQ", "Whisper 請求連線失敗: " +
+                              httplib::to_string(res.error()));
+        return "";
     }
-    return "";
+    if (res->status != 200) {
+        log_error("GROQ", "Whisper API HTTP " + std::to_string(res->status));
+        return "";
+    }
+    try {
+        const auto res_json = json::parse(res->body);
+        const std::string text = res_json.value("text", "");
+        if (text.empty()) {
+            log_error("GROQ", "Whisper API 未回傳辨識文字。");
+        }
+        return text;
+    } catch (const std::exception& exception) {
+        log_error("GROQ", "解析 Whisper 回應失敗: " +
+                              std::string(exception.what()));
+        return "";
+    }
 }
 
 json groq_llm_decide(httplib::SSLClient& cli, const std::string& api_key, const json& conversation_history) {

@@ -138,10 +138,14 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    const std::string nav_host = get_env_or_default("NAV_HOST", "");
+    const std::string nav_host = trim_ascii_whitespace(
+        get_env_or_default("NAV_HOST", ""));
+    const std::string robot_token = trim_ascii_whitespace(
+        get_env_or_default("ROBOT_TOKEN", ""));
     int nav_port = 8080;
     if (!nav_host.empty()) {
-        const std::string nav_port_value = get_env_or_default("NAV_PORT", "8080");
+        const std::string nav_port_value = trim_ascii_whitespace(
+            get_env_or_default("NAV_PORT", "8080"));
         char* end = nullptr;
         const long parsed_port = std::strtol(nav_port_value.c_str(), &end, 10);
         if (end == nav_port_value.c_str() || *end != '\0' ||
@@ -156,6 +160,7 @@ int main(int argc, char* argv[]) {
     const std::string memory_file = "robot_memory.json";
     const std::string wav_file = "test.wav";
 
+    log_info("STARTUP", "開始載入本機設定。");
     RobotConfig robot_config = load_robot_config(config_file);
     RobotPose robot_pose = robot_config.init_pose;
     NavigationBridge navigation;
@@ -163,8 +168,12 @@ int main(int argc, char* argv[]) {
     std::vector<NavigationDestination> remote_destinations;
     std::string catalog_revision;
     if (!nav_host.empty()) {
-        remote_navigation.reset(new NavigationHttpClient(nav_host, nav_port));
+        remote_navigation.reset(
+            new NavigationHttpClient(nav_host, nav_port, robot_token));
         std::string navigation_error;
+        log_info("NAV", "讀取目的地目標: " + nav_host + ":" +
+                            std::to_string(nav_port));
+        log_info("NAV", "開始讀取導航端目的地清單。");
         if (!remote_navigation->fetch_destinations(
                 remote_destinations, catalog_revision, navigation_error)) {
             log_error("NAV", navigation_error);
@@ -173,14 +182,17 @@ int main(int argc, char* argv[]) {
         log_info("NAV", "已連接導航端，目的地清單版本: " + catalog_revision);
     }
 
+    log_info("STARTUP", "本機設定與導航初始化完成。");
     httplib::SSLClient groq_cli("api.groq.com");
     groq_cli.set_connection_timeout(5, 0);
+    groq_cli.set_read_timeout(60, 0);
+    groq_cli.set_write_timeout(30, 0);
     groq_cli.set_keep_alive(true);
 
     std::string known_places = "";
     if (remote_navigation) {
         for (const auto& destination : remote_destinations) {
-            known_places += destination.name + " ";
+            known_places += destination.name + " " + destination.id + " ";
             for (const auto& alias : destination.aliases) {
                 known_places += alias + " ";
             }
@@ -191,12 +203,14 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    log_info("STARTUP", "開始載入對話歷史。");
     json conversation_history = load_conversation_history(memory_file, known_places);
+    log_info("STARTUP", "對話歷史載入完成。");
     if (remote_navigation) {
         conversation_history[0]["content"] =
             conversation_history[0]["content"].get<std::string>() +
             "\n目前是遠端導航模式，地點清單由導航端提供。只有前往清單地點時才輸出 "
-            "goto_landmark，name 必須是清單中的名稱或別名；停止導航時只輸出 "
+            "goto_landmark，name 必須是清單中的 ID、名稱或別名；停止導航時只輸出 "
             "cancel_navigation。不得輸出座標、移動、轉向、sing 或其他動作。"
             "不知道地點或無法確認時不要送出導航動作。導航端尚未回報抵達前，不得宣稱已抵達。"
             "你無法讀取導航端的實際位置，若被問及位置，請簡短說明目前無法取得。";
@@ -282,6 +296,7 @@ int main(int argc, char* argv[]) {
                 continue;
             }
 
+            log_info("GROQ", "開始送出錄音至 Whisper 語音辨識。");
             user_text = groq_stt_whisper(groq_cli, groq_api_key, processing_file);
             if (user_text.empty()) {
                 log_error("MAIN", "無法辨識語音音訊檔，略過這次錄音。");
@@ -318,6 +333,7 @@ int main(int argc, char* argv[]) {
                 {"actions", json::array({{{"action", "stop"}}})}
             };
         } else {
+            log_info("GROQ", "開始送出對話決策請求。");
             llm_result = groq_llm_decide(groq_cli, groq_api_key, conversation_history);
         }
 
@@ -454,20 +470,29 @@ int main(int argc, char* argv[]) {
                           destination_ids, navigation_reply, dispatch_error);
                 if (!sent) {
                     log_error("NAV", dispatch_error);
-                    speak("連線導航端失敗，請檢查導航服務與網路。");
+                    if (navigation_reply.contains("submitted_count") &&
+                        navigation_reply["submitted_count"].is_number_unsigned() &&
+                        navigation_reply["submitted_count"].get<std::size_t>() > 0) {
+                        speak("部分導航任務已送出，其餘提交失敗。");
+                    } else {
+                        speak("連線導航端失敗，請檢查導航服務與網路。");
+                    }
                     request_ok = false;
                 } else {
                     const std::string status =
                         navigation_reply["status"].get<std::string>();
-                    log_info("NAV", "導航端回覆: " + status);
-                    if (status == "accepted" || status == "running") {
-                        speak(stop_requested
-                                  ? "已送出停止導航指令。"
-                                  : "已將導航指令送到導航端。");
+                    const bool executed =
+                        navigation_reply["executed"].get<bool>();
+                    log_info("NAV", "導航端回覆: " + status +
+                        (executed ? "（已執行）" : "（尚未執行）"));
+                    if (!executed && status == "test_only") {
+                        speak("測試模式已接收指令，尚未執行。");
+                    } else if (!executed) {
+                        speak("導航端已接收，尚未回報執行。");
+                    } else if (stop_requested) {
+                        speak("導航端回報已處理停止指令。");
                     } else {
-                        const std::string result_message =
-                            navigation_reply["result"]["message"].get<std::string>();
-                        speak(result_message);
+                        speak("導航端回報已處理導航指令。");
                     }
                 }
             }

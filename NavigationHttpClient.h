@@ -14,7 +14,7 @@ struct NavigationDestination {
 
 class NavigationHttpClient {
 public:
-    NavigationHttpClient(std::string host, int port);
+    NavigationHttpClient(std::string host, int port, std::string token);
 
     bool fetch_destinations(std::vector<NavigationDestination>& destinations,
                             std::string& revision, std::string& error) const;
@@ -26,10 +26,11 @@ public:
     bool submit_stop(json& reply, std::string& error) const;
 
 private:
-    bool submit_task(const json& steps, json& reply, std::string& error) const;
+    bool submit_task(const json& command, json& reply, std::string& error) const;
 
     std::string host_;
     int port_;
+    std::string token_;
 };
 
 #endif
